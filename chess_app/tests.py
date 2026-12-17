@@ -261,6 +261,28 @@ class AuthenticationTests(TestCase):
         self.assertEqual(profile.status_code, 200)
         self.assertEqual(profile.json()["email"], self.registration_data["email"])
 
+    def test_profile_language_can_be_changed_and_invalid_values_are_rejected(self):
+        self.register()
+
+        updated = self.client.patch(
+            reverse("auth-me"),
+            data=json.dumps({"language": "en"}),
+            content_type="application/json",
+        )
+        rejected = self.client.patch(
+            reverse("auth-me"),
+            data=json.dumps({"language": "fr"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["language"], "en")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(
+            PlayerProfile.objects.get(user__username=self.registration_data["username"]).language,
+            "en",
+        )
+
     def test_invalid_password_does_not_authenticate(self):
         self.register()
 

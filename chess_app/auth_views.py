@@ -188,3 +188,15 @@ class CurrentUserView(APIView):
 
     def get(self, request):
         return Response(public_user_data(request.user))
+
+    def patch(self, request):
+        language = request.data.get("language")
+        if language not in PlayerProfile.Language.values:
+            return Response(
+                {"language": ["Choose English or Russian."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        profile, _ = PlayerProfile.objects.get_or_create(user=request.user)
+        profile.language = language
+        profile.save(update_fields=["language"])
+        return Response(public_user_data(request.user))
