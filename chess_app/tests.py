@@ -20,6 +20,7 @@ class ChessSiteTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Шахматы")
         self.assertContains(response, "chess-board")
+        self.assertContains(response, "promotion-dialog")
         self.assertIn("csrftoken", response.cookies)
 
     def test_current_game_creates_session_game(self):

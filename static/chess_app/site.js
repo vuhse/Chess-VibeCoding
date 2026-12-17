@@ -4,6 +4,7 @@ const statusCopy = document.querySelector("#status-copy");
 const turnIndicator = document.querySelector("#turn-indicator");
 const moveList = document.querySelector("#move-list");
 const moveCount = document.querySelector("#move-count");
+const promotionDialog = document.querySelector("#promotion-dialog");
 
 const pieces = {
   K: ["♔", "white"], Q: ["♕", "white"], R: ["♖", "white"], B: ["♗", "white"], N: ["♘", "white"], P: ["♙", "white"],
@@ -17,6 +18,12 @@ let mode = "game";
 let puzzleSolved = false;
 let isSubmittingMove = false;
 let requestError = null;
+let pendingPromotionMoves = [];
+
+const promotionSymbols = {
+  white: { q: "♕", r: "♖", b: "♗", n: "♘" },
+  black: { q: "♛", r: "♜", b: "♝", n: "♞" },
+};
 
 function parseFen(fen) {
   const rows = fen.split(" ")[0].split("/");
@@ -166,9 +173,15 @@ async function fetchGame(url, method = "GET", payload = null) {
 
 function selectSquare(square) {
   if (!game || isSubmittingMove || game.status === "checkmate" || game.status === "draw") return;
-  const matchingMove = selectedSquare && game.legalMoves.find((move) => move.startsWith(selectedSquare) && move.slice(2, 4) === square);
-  if (matchingMove) {
-    playMove(matchingMove);
+  const matchingMoves = selectedSquare
+    ? game.legalMoves.filter((move) => move.startsWith(selectedSquare) && move.slice(2, 4) === square)
+    : [];
+  if (matchingMoves.length > 1) {
+    showPromotionPicker(matchingMoves);
+    return;
+  }
+  if (matchingMoves.length === 1) {
+    playMove(matchingMoves[0]);
     return;
   }
   const position = parseFen(game.fen);
@@ -179,6 +192,15 @@ function selectSquare(square) {
     selectedSquare = null;
   }
   renderBoard();
+}
+
+function showPromotionPicker(moves) {
+  pendingPromotionMoves = moves;
+  for (const button of promotionDialog.querySelectorAll("[data-promotion]")) {
+    const piece = button.dataset.promotion;
+    button.textContent = promotionSymbols[game.turn][piece];
+  }
+  promotionDialog.showModal();
 }
 
 async function playMove(move) {
@@ -277,5 +299,15 @@ document.querySelectorAll(".lesson-card").forEach((card) => {
   });
 });
 document.querySelector("#dialog-done").addEventListener("click", () => document.querySelector("#lesson-dialog").close());
+promotionDialog.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-promotion]") : null;
+  if (!button) return;
+  const move = pendingPromotionMoves.find((candidate) => candidate.endsWith(button.dataset.promotion));
+  promotionDialog.close();
+  if (move) playMove(move);
+});
+promotionDialog.addEventListener("close", () => {
+  pendingPromotionMoves = [];
+});
 
 loadCurrentGame();
