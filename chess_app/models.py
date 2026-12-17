@@ -21,3 +21,43 @@ class PlayerProfile(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user.get_username()} ({self.rating})"
+
+
+class OnlineGame(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        FINISHED = "finished", "Finished"
+
+    class Result(models.TextChoices):
+        WHITE_WINS = "1-0", "White wins"
+        BLACK_WINS = "0-1", "Black wins"
+        DRAW = "1/2-1/2", "Draw"
+
+    white_player = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="online_games_as_white",
+    )
+    black_player = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="online_games_as_black",
+    )
+    fen = models.TextField(default="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+    moves = models.JSONField(default=list)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.ACTIVE)
+    result = models.CharField(max_length=7, choices=Result.choices, blank=True)
+    white_rating_before = models.PositiveIntegerField(default=1200)
+    black_rating_before = models.PositiveIntegerField(default=1200)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.white_player} vs {self.black_player} ({self.status})"

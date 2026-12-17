@@ -37,6 +37,9 @@ let engineInitializationReject = null;
 let engineFailure = null;
 let engineReadyWaiters = [];
 let engineSearch = null;
+let gameSocket = null;
+let matchmakingTimer = null;
+let matchmakingActive = false;
 
 function parseFen(fen) {
   const rows = fen.split(" ")[0].split("/");
@@ -60,7 +63,8 @@ function squareName(index) {
 function renderCoordinates() {
   const rankCoordinates = document.querySelector("#rank-coordinates");
   const fileCoordinates = document.querySelector("#file-coordinates");
-  const flipped = opponentMode === "bot" && humanColor === "black";
+  const flipped = (opponentMode === "bot" && humanColor === "black")
+    || (opponentMode === "online" && game?.yourColor === "black");
   rankCoordinates.replaceChildren();
   fileCoordinates.replaceChildren();
   for (let index = 0; index < 8; index += 1) {
@@ -97,8 +101,10 @@ function renderBoard() {
   renderCoordinates();
   if (!game) return;
   const position = parseFen(game.fen);
-  const flipped = opponentMode === "bot" && humanColor === "black";
+  const flipped = (opponentMode === "bot" && humanColor === "black")
+    || (opponentMode === "online" && game?.yourColor === "black");
   const botTurn = opponentMode === "bot" && game.turn !== humanColor;
+  const onlineOpponentTurn = opponentMode === "online" && game.turn !== game.yourColor;
   for (let displayIndex = 0; displayIndex < 64; displayIndex += 1) {
     const index = flipped ? 63 - displayIndex : displayIndex;
     const square = document.createElement("button");
@@ -107,7 +113,7 @@ function renderBoard() {
     square.type = "button";
     square.className = `square ${(Math.floor(displayIndex / 8) + displayIndex % 8) % 2 ? "dark-square" : "light-square"}`;
     square.dataset.square = name;
-    square.disabled = isSubmittingMove || isBotThinking || botTurn;
+    square.disabled = isSubmittingMove || isBotThinking || botTurn || onlineOpponentTurn;
     square.setAttribute("role", "gridcell");
     square.setAttribute("aria-label", `${name}${piece ? `, ${pieceColor(piece) === "white" ? "белая" : "чёрная"} фигура` : ""}`);
     square.setAttribute("aria-pressed", selectedSquare === name ? "true" : "false");
@@ -124,6 +130,19 @@ function renderBoard() {
 }
 
 function renderPlayers() {
+  if (opponentMode === "online" && game?.whitePlayer && game?.blackPlayer) {
+    const topColor = game.yourColor === "white" ? "black" : "white";
+    const bottomColor = game.yourColor;
+    for (const [color, position] of [["top", topColor], ["bottom", bottomColor]]) {
+      const player = game[`${position}Player`];
+      document.querySelector(`#${color}-player-name`).textContent = player.username;
+      document.querySelector(`#${color}-player-caption`).textContent = `${color === "top" ? "Соперник" : "Твой рейтинг"} · ${player.rating}`;
+      const avatar = document.querySelector(`#${color}-player-avatar`);
+      avatar.textContent = position === "white" ? "♙" : "♟";
+      avatar.className = `player-avatar ${position === "white" ? "light-avatar" : "dark-avatar"}`;
+    }
+    return;
+  }
   const topColor = opponentMode === "bot" && humanColor === "black" ? "white" : "black";
   const bottomColor = topColor === "white" ? "black" : "white";
   const topIsHuman = opponentMode === "bot" && topColor === humanColor;
@@ -169,9 +188,10 @@ function renderStatus() {
   }
   const isWhite = game.turn === "white";
   const isBotTurn = opponentMode === "bot" && game.turn !== humanColor;
-  const isFinished = game.status === "checkmate" || game.status === "draw";
+  const isDraw = game.status === "draw" || game.result === "1/2-1/2";
+  const isFinished = game.status === "checkmate" || game.status === "draw" || game.status === "finished";
   if (isFinished) {
-    turnIndicator.textContent = game.status === "draw"
+    turnIndicator.textContent = isDraw
       ? "НИЧЬЯ"
       : game.result === "1-0" ? "БЕЛЫЕ ПОБЕДИЛИ" : "ЧЁРНЫЕ ПОБЕДИЛИ";
   } else if (opponentMode === "bot") {
@@ -179,15 +199,18 @@ function renderStatus() {
   } else {
     turnIndicator.textContent = `ХОД ${isWhite ? "БЕЛЫХ" : "ЧЁРНЫХ"}`;
   }
-  if (game.status === "checkmate") {
+  if (game.status === "checkmate" || (opponentMode === "online" && game.status === "finished" && !isDraw)) {
     statusTitle.textContent = `Мат! ${game.result === "1-0" ? "Белые победили." : "Чёрные победили."}`;
     statusCopy.textContent = "Начни новую партию и попробуй ещё раз.";
-  } else if (game.status === "draw") {
+  } else if (isDraw) {
     statusTitle.textContent = "Партия завершилась вничью.";
     statusCopy.textContent = "Начни новую партию, чтобы сыграть ещё.";
   } else if (mode === "puzzle") {
     statusTitle.textContent = puzzleSolved ? "Отлично! Задача решена." : "Ход чёрных — поставь мат.";
     statusCopy.textContent = puzzleSolved ? "Ферзь поставил мат одним ходом." : "Найди ход ферзём на h4.";
+  } else if (opponentMode === "online" && game.turn !== game.yourColor && !isFinished) {
+    statusTitle.textContent = "Ход соперника.";
+    statusCopy.textContent = "Ждём следующий ход.";
   } else if (opponentMode === "bot" && isBotTurn) {
     statusTitle.textContent = game.status === "check" ? "Шах! Stockfish ищет защиту…" : "Stockfish думает…";
     statusCopy.textContent = `Уровень: ${difficultyProfiles[botDifficulty].label}.`;
@@ -203,7 +226,7 @@ function renderStatus() {
   }
   document.querySelector("#game-status").textContent = isFinished
     ? "Партия окончена"
-    : mode === "puzzle" ? "Задача на мат" : opponentMode === "bot" ? "Игра против Stockfish" : "Всё готово";
+    : mode === "puzzle" ? "Задача на мат" : opponentMode === "online" ? "Онлайн-партия" : opponentMode === "bot" ? "Игра против Stockfish" : "Всё готово";
 }
 
 function renderMoves() {
@@ -238,13 +261,22 @@ function renderOpponentControls() {
   document.querySelector("#mode-local").setAttribute("aria-pressed", opponentMode === "local");
   document.querySelector("#mode-bot").classList.toggle("active", opponentMode === "bot");
   document.querySelector("#mode-bot").setAttribute("aria-pressed", opponentMode === "bot");
+  document.querySelector("#mode-online").classList.toggle("active", opponentMode === "online");
+  document.querySelector("#mode-online").setAttribute("aria-pressed", opponentMode === "online");
   document.querySelector("#mode-local").disabled = isLocked;
   document.querySelector("#mode-bot").disabled = isLocked;
+  document.querySelector("#mode-online").disabled = isLocked;
   document.querySelector("#bot-settings").hidden = opponentMode !== "bot";
+  document.querySelector("#online-settings").hidden = opponentMode !== "online";
   document.querySelector("#human-color").value = humanColor;
   document.querySelector("#human-color").disabled = isLocked;
   document.querySelector("#bot-difficulty").value = botDifficulty;
   document.querySelector("#bot-difficulty").disabled = isLocked;
+  const activeOnlineGame = opponentMode === "online" && game?.mode === "online" && game?.status === "active";
+  document.querySelector("#find-match").hidden = activeOnlineGame;
+  document.querySelector("#find-match").disabled = isLocked || matchmakingActive;
+  document.querySelector("#cancel-match").hidden = !matchmakingActive;
+  document.querySelector("#resign-game").hidden = !activeOnlineGame;
 }
 
 function render() {
@@ -257,6 +289,9 @@ function render() {
   document.querySelector("#new-game").disabled = isLocked;
   document.querySelector("#start-puzzle").disabled = isLocked;
   document.querySelector(".puzzle-link").disabled = isLocked;
+  document.querySelector("#new-game").textContent = opponentMode === "online" && game?.status === "finished"
+    ? "Найти нового соперника"
+    : "＋ Новая партия";
 }
 
 function getCsrfToken() {
@@ -274,6 +309,7 @@ async function fetchGame(url, method = "GET", payload = null) {
     options.body = JSON.stringify(payload || {});
   }
   const response = await fetch(url, options);
+  if (response.status === 204) return null;
   let data;
   try {
     data = await response.json();
@@ -281,7 +317,7 @@ async function fetchGame(url, method = "GET", payload = null) {
     throw new Error("Сервер вернул некорректный ответ.");
   }
   if (!response.ok) {
-    throw new Error(data.error || `Ошибка сервера: ${response.status}.`);
+    throw new Error(data.error || data.detail || `Ошибка сервера: ${response.status}.`);
   }
   return data;
 }
@@ -356,6 +392,7 @@ async function loadAuthenticatedUser() {
   if (response.ok) {
     authenticatedUser = await response.json();
     renderAuth();
+    await resumeOnlineGame();
     return;
   }
   if (response.status !== 401) {
@@ -363,8 +400,187 @@ async function loadAuthenticatedUser() {
     return;
   }
   const refreshed = await authRequest("/api/auth/refresh/", "POST");
-  if (refreshed.ok) authenticatedUser = await refreshed.json();
+  if (refreshed.ok) {
+    authenticatedUser = await refreshed.json();
+    await resumeOnlineGame();
+  }
   renderAuth();
+}
+
+function stopOnlineActivities() {
+  matchmakingActive = false;
+  if (matchmakingTimer) {
+    clearTimeout(matchmakingTimer);
+    matchmakingTimer = null;
+  }
+  const socket = gameSocket;
+  gameSocket = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+}
+
+function connectToOnlineGame(onlineGame) {
+  stopOnlineActivities();
+  opponentMode = "online";
+  localStorage.removeItem("chess-opponent-mode");
+  game = onlineGame;
+  mode = "game";
+  moveHistory = onlineGame.history;
+  selectedSquare = null;
+  isSubmittingMove = false;
+  requestError = null;
+  render();
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${protocol}//${window.location.host}/ws/games/${encodeURIComponent(onlineGame.gameId)}/`);
+  gameSocket = socket;
+  socket.addEventListener("open", () => {
+    if (gameSocket === socket) {
+      document.querySelector("#queue-status").textContent = "Ты в партии. Ходы передаются в реальном времени.";
+    }
+  });
+  socket.addEventListener("message", (event) => {
+    if (gameSocket !== socket) return;
+    let message;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      requestError = "Сервер прислал некорректное состояние партии.";
+      isSubmittingMove = false;
+      render();
+      return;
+    }
+    if (message.type === "error") {
+      requestError = message.message;
+      isSubmittingMove = false;
+      render();
+      return;
+    }
+    if (message.type === "game_state" && message.game) {
+      game = message.game;
+      moveHistory = message.game.history;
+      requestError = null;
+      isSubmittingMove = false;
+      render();
+      if (game.status === "finished") {
+        document.querySelector("#queue-status").textContent = "Партия завершена. Рейтинг обновлён.";
+      }
+    }
+  });
+  socket.addEventListener("close", (event) => {
+    if (gameSocket !== socket || game?.status !== "active") return;
+    if (event.code === 4404) {
+      requestError = "Онлайн-партия больше недоступна.";
+      render();
+      return;
+    }
+    document.querySelector("#queue-status").textContent = "Соединение потеряно. Переподключаемся…";
+    matchmakingTimer = setTimeout(() => {
+      if (gameSocket !== socket || game?.status !== "active") return;
+      if (event.code === 4401) {
+        authRequest("/api/auth/refresh/", "POST").then(async (response) => {
+          if (!response.ok) throw new Error("Сеанс истёк. Войди снова, чтобы вернуться в игру.");
+          authenticatedUser = await response.json();
+          renderAuth();
+          connectToOnlineGame(game);
+        }).catch((error) => {
+          requestError = error.message;
+          document.querySelector("#queue-status").textContent = error.message;
+          render();
+        });
+      } else {
+        connectToOnlineGame(game);
+      }
+    }, 2000);
+  });
+  socket.addEventListener("error", () => {
+    if (gameSocket === socket) {
+      document.querySelector("#queue-status").textContent = "Проблема соединения с онлайн-партией.";
+    }
+  });
+}
+
+function scheduleMatchmakingPoll() {
+  if (!matchmakingActive) return;
+  matchmakingTimer = setTimeout(pollMatchmaking, 2500);
+}
+
+async function pollMatchmaking() {
+  if (!matchmakingActive) return;
+  try {
+    let result = await fetchGame("/api/online/matchmaking/");
+    if (result.status === "matched") {
+      connectToOnlineGame(result.game);
+      return;
+    }
+    if (result.status === "idle") {
+      result = await fetchGame("/api/online/matchmaking/", "POST");
+      if (result.status === "matched") {
+        connectToOnlineGame(result.game);
+        return;
+      }
+    }
+    document.querySelector("#queue-status").textContent = "Ищем соперника… Поиск можно отменить в любой момент.";
+  } catch (error) {
+    document.querySelector("#queue-status").textContent = error.message;
+  }
+  scheduleMatchmakingPoll();
+}
+
+async function findOnlineMatch() {
+  if (!authenticatedUser) {
+    setAuthMode("login");
+    authDialog.showModal();
+    document.querySelector("#auth-feedback").textContent = "Войди или создай аккаунт, чтобы играть онлайн.";
+    return;
+  }
+  stopOnlineActivities();
+  opponentMode = "online";
+  localStorage.removeItem("chess-opponent-mode");
+  game = null;
+  moveHistory = [];
+  selectedSquare = null;
+  requestError = null;
+  matchmakingActive = true;
+  document.querySelector("#queue-status").textContent = "Подключаемся к поиску соперника…";
+  render();
+  try {
+    const result = await fetchGame("/api/online/matchmaking/", "POST");
+    if (result.status === "matched") {
+      connectToOnlineGame(result.game);
+      return;
+    }
+    document.querySelector("#queue-status").textContent = "Ищем соперника…";
+    scheduleMatchmakingPoll();
+  } catch (error) {
+    matchmakingActive = false;
+    requestError = error.message;
+    document.querySelector("#queue-status").textContent = error.message;
+    render();
+  }
+}
+
+async function cancelOnlineMatchmaking() {
+  matchmakingActive = false;
+  if (matchmakingTimer) {
+    clearTimeout(matchmakingTimer);
+    matchmakingTimer = null;
+  }
+  try {
+    await fetchGame("/api/online/matchmaking/", "DELETE");
+    document.querySelector("#queue-status").textContent = "Поиск отменён.";
+  } catch (error) {
+    document.querySelector("#queue-status").textContent = error.message;
+  }
+  render();
+}
+
+async function resumeOnlineGame() {
+  if (!authenticatedUser) return;
+  try {
+    const result = await fetchGame("/api/online/game/current/");
+    if (result.status === "matched") connectToOnlineGame(result.game);
+  } catch (error) {
+    document.querySelector("#auth-feedback").textContent = error.message;
+  }
 }
 
 document.querySelector("#auth-button").addEventListener("click", async () => {
@@ -403,6 +619,7 @@ authForm.addEventListener("submit", async (event) => {
     if (!response.ok) throw new Error(authErrorMessage(data));
     authenticatedUser = data;
     renderAuth();
+    await resumeOnlineGame();
   } catch (error) {
     feedback.textContent = error.message;
   } finally {
@@ -416,6 +633,7 @@ document.querySelector("#auth-logout").addEventListener("click", async () => {
     return;
   }
   authenticatedUser = null;
+  stopOnlineActivities();
   renderAuth();
   setAuthMode("login");
 });
@@ -604,21 +822,35 @@ async function playMove(move) {
   requestError = null;
   engineError = null;
   render();
+  let awaitingOnlineUpdate = false;
   try {
-    game = await fetchGame("/api/game/move/", "POST", { move });
-    moveHistory = game.history;
-    mode = game.mode;
-    puzzleSolved = mode === "puzzle" && game.status === "checkmate";
+    if (opponentMode === "online") {
+      if (!gameSocket || gameSocket.readyState !== WebSocket.OPEN) {
+        throw new Error("Нет соединения с партией. Подожди переподключения.");
+      }
+      gameSocket.send(JSON.stringify({ action: "move", move }));
+      awaitingOnlineUpdate = true;
+    } else {
+      game = await fetchGame("/api/game/move/", "POST", { move });
+      moveHistory = game.history;
+      mode = game.mode;
+      puzzleSolved = mode === "puzzle" && game.status === "checkmate";
+    }
   } catch (error) {
     requestError = error.message;
   } finally {
-    isSubmittingMove = false;
+    if (!awaitingOnlineUpdate) isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && opponentMode !== "online") await maybePlayBotTurn();
 }
 
 async function startNewGame() {
+  if (opponentMode === "online") {
+    if (game?.status !== "active") await findOnlineMatch();
+    return;
+  }
+  stopOnlineActivities();
   selectedSquare = null;
   requestError = null;
   engineError = null;
@@ -639,6 +871,7 @@ async function startNewGame() {
 }
 
 async function startPuzzle() {
+  stopOnlineActivities();
   selectedSquare = null;
   requestError = null;
   engineError = null;
@@ -679,11 +912,22 @@ async function loadCurrentGame() {
 
 async function changeOpponentMode(nextMode) {
   if (nextMode === opponentMode) return;
+  stopOnlineActivities();
   opponentMode = nextMode;
-  localStorage.setItem("chess-opponent-mode", opponentMode);
+  if (nextMode === "online") {
+    localStorage.removeItem("chess-opponent-mode");
+    game = null;
+    moveHistory = [];
+  } else {
+    localStorage.setItem("chess-opponent-mode", opponentMode);
+  }
   engineError = null;
   selectedSquare = null;
   render();
+  if (nextMode === "online") {
+    await findOnlineMatch();
+    return;
+  }
   await startNewGame();
 }
 
@@ -700,11 +944,59 @@ const lessons = {
   },
 };
 
+async function toggleLeaderboard() {
+  const list = document.querySelector("#leaderboard");
+  if (!list.hidden) {
+    list.hidden = true;
+    return;
+  }
+  if (!authenticatedUser) {
+    setAuthMode("login");
+    authDialog.showModal();
+    document.querySelector("#auth-feedback").textContent = "Войди, чтобы посмотреть рейтинг игроков.";
+    return;
+  }
+  list.hidden = false;
+  list.replaceChildren();
+  try {
+    const entries = await fetchGame("/api/online/leaderboard/");
+    if (entries.length === 0) {
+      list.textContent = "Пока нет завершённых рейтинговых партий.";
+      return;
+    }
+    for (const entry of entries) {
+      const row = document.createElement("li");
+      const rank = document.createElement("span");
+      const username = document.createElement("span");
+      const rating = document.createElement("span");
+      rank.textContent = `${entry.rank}.`;
+      username.textContent = entry.username;
+      rating.className = "leaderboard-rating";
+      rating.textContent = entry.rating;
+      row.append(rank, username, rating);
+      list.append(row);
+    }
+  } catch (error) {
+    list.textContent = error.message;
+  }
+}
+
 document.querySelector("#new-game").addEventListener("click", startNewGame);
 document.querySelector("#start-puzzle").addEventListener("click", startPuzzle);
 document.querySelector(".puzzle-link").addEventListener("click", startPuzzle);
 document.querySelector("#mode-local").addEventListener("click", () => changeOpponentMode("local"));
 document.querySelector("#mode-bot").addEventListener("click", () => changeOpponentMode("bot"));
+document.querySelector("#mode-online").addEventListener("click", () => changeOpponentMode("online"));
+document.querySelector("#find-match").addEventListener("click", findOnlineMatch);
+document.querySelector("#cancel-match").addEventListener("click", cancelOnlineMatchmaking);
+document.querySelector("#show-leaderboard").addEventListener("click", toggleLeaderboard);
+document.querySelector("#resign-game").addEventListener("click", () => {
+  if (!gameSocket || gameSocket.readyState !== WebSocket.OPEN) {
+    document.querySelector("#queue-status").textContent = "Нет соединения с партией.";
+    return;
+  }
+  gameSocket.send(JSON.stringify({ action: "resign" }));
+});
 document.querySelector("#human-color").addEventListener("change", (event) => {
   humanColor = event.target.value;
   localStorage.setItem("chess-human-color", humanColor);
