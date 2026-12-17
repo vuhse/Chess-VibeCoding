@@ -77,6 +77,14 @@ class ChessSiteTests(TestCase):
         self.assertEqual(result["status"], "checkmate")
         self.assertEqual(result["lastMove"], "Qh4#")
 
+    def test_puzzle_rejects_legal_but_incorrect_move(self):
+        self.client.post(reverse("start-puzzle"))
+        response = self.post_move("g8f6")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Попробуйте найти мат", response.json()["error"])
+        self.assertEqual(self.client.get(reverse("current-game")).json()["mode"], "puzzle")
+
     def test_invalid_saved_game_returns_conflict_and_is_cleared(self):
         session = self.client.session
         session["chess_game"] = {"fen": "invalid", "moves": [], "mode": "game"}

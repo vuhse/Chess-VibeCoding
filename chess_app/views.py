@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 GAME_SESSION_KEY = "chess_game"
 PUZZLE_FEN = "rnbqkbnr/pppp1p1p/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2"
+PUZZLE_SOLUTION_UCI = "d8h4"
 
 
 class StoredGame(TypedDict):
@@ -170,6 +171,8 @@ def make_move(request: HttpRequest) -> JsonResponse:
 
     if move not in board.legal_moves:
         return JsonResponse({"error": "Этот ход нельзя сделать в данной позиции."}, status=400)
+    if stored_game["mode"] == "puzzle" and not history and uci != PUZZLE_SOLUTION_UCI:
+        return JsonResponse({"error": "Не тот ход. Попробуйте найти мат."}, status=400)
 
     san = board.san(move)
     board.push(move)
