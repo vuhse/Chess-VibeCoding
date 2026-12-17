@@ -16,4 +16,4 @@ python manage.py runserver
 
 Откройте http://127.0.0.1:8000. Для проверки запустите `python manage.py test`.
 
-Для production задайте переменные окружения `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0` и `DJANGO_ALLOWED_HOSTS`. Без явного ключа приложение в production не запустится.
+Для production задайте переменные окружения `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0` и `DJANGO_ALLOWED_HOSTS`. Production-режим перенаправляет HTTP на HTTPS и включает HSTS на год; включайте его только для домена, который уже полностью обслуживается по HTTPS. При необходимости срок можно задать через `DJANGO_HSTS_SECONDS`. Без явного секретного ключа приложение в production не запустится.
