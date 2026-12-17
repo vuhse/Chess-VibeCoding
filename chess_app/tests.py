@@ -1,4 +1,5 @@
 import json
+import hashlib
 from unittest.mock import patch
 
 import chess
@@ -13,15 +14,15 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from chess_app.models import OnlineGame, PlayerProfile
+from chess_app.models import ChessPuzzle, OnlineGame, PlayerProfile, PuzzleAttempt
 from chess_app.online_services import (
     apply_online_move,
     matchmaking_status,
     queue_for_match,
     resign_online_game,
 )
+from chess_app.puzzle_services import get_next_puzzle
 from chess_app.routing import websocket_urlpatterns
-from chess_app.views import PUZZLE_FEN
 from chess_app.ws_auth import JWTWebSocketMiddleware
 
 
@@ -73,7 +74,7 @@ class ChessSiteTests(TestCase):
 
     def test_client_cannot_replace_the_server_position(self):
         self.client.get(reverse("current-game"))
-        response = self.post_move("d8h4", fen=PUZZLE_FEN)
+        response = self.post_move("d8h4", fen="rnbqkbnr/8/8/8/8/8/8/RNBQKBNR w KQkq - 0 1")
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.client.get(reverse("current-game")).json()["turn"], "white")
@@ -111,23 +112,63 @@ class ChessSiteTests(TestCase):
         )
 
     def test_puzzle_is_loaded_on_server_and_checkmate_is_reported(self):
+        puzzle = self.create_known_puzzle()
         start = self.client.post(reverse("start-puzzle")).json()
-        response = self.post_move("d8h4")
+        solution = puzzle.solutions_uci[0]
+        response = self.post_move(solution)
         result = response.json()
 
         self.assertEqual(start["mode"], "puzzle")
         self.assertEqual(start["turn"], "black")
+        self.assertEqual(start["puzzleId"], puzzle.pk)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(result["status"], "checkmate")
         self.assertEqual(result["lastMove"], "Qh4#")
+        attempt = PuzzleAttempt.objects.get(puzzle=puzzle)
+        self.assertTrue(attempt.solved)
 
     def test_puzzle_rejects_legal_but_incorrect_move(self):
+        self.create_known_puzzle()
         self.client.post(reverse("start-puzzle"))
         response = self.post_move("g8f6")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("Попробуйте найти мат", response.json()["error"])
         self.assertEqual(self.client.get(reverse("current-game")).json()["mode"], "puzzle")
+
+    def test_generated_puzzles_have_legal_mate_solutions_and_do_not_repeat(self):
+        session_hash = "anonymous-session-hash"
+        first = get_next_puzzle(session_hash=session_hash)
+        second = get_next_puzzle(session_hash=session_hash)
+
+        self.assertNotEqual(first.pk, second.pk)
+        for puzzle in (first, second):
+            board = chess.Board(puzzle.fen)
+            self.assertTrue(board.is_valid())
+            self.assertTrue(puzzle.solutions_uci)
+            for uci in puzzle.solutions_uci:
+                move = chess.Move.from_uci(uci)
+                self.assertIn(move, board.legal_moves)
+                board.push(move)
+                self.assertTrue(board.is_checkmate())
+                board.pop()
+
+    def test_jwt_player_gets_distinct_puzzles_across_new_sessions(self):
+        user = get_user_model().objects.create_user(
+            username="puzzle-player",
+            password="StrongPass!234",
+        )
+        access_token = str(RefreshToken.for_user(user).access_token)
+        first_client = Client()
+        second_client = Client()
+        first_client.cookies["chess_access"] = access_token
+        second_client.cookies["chess_access"] = access_token
+
+        first = first_client.post(reverse("start-puzzle")).json()
+        second = second_client.post(reverse("start-puzzle")).json()
+
+        self.assertNotEqual(first["puzzleId"], second["puzzleId"])
+        self.assertEqual(PuzzleAttempt.objects.filter(user=user).count(), 2)
 
     def test_invalid_saved_game_returns_conflict_and_is_cleared(self):
         session = self.client.session
@@ -158,6 +199,14 @@ class ChessSiteTests(TestCase):
 
         self.assertEqual(rejected.status_code, 403)
         self.assertEqual(accepted.status_code, 200)
+
+    def create_known_puzzle(self):
+        fen = "rnbqkbnr/pppp1p1p/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2"
+        return ChessPuzzle.objects.create(
+            fen=fen,
+            solutions_uci=["d8h4"],
+            position_hash=hashlib.sha256(fen.encode()).hexdigest(),
+        )
 
     def test_malformed_json_is_rejected(self):
         self.client.get(reverse("current-game"))

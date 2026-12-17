@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 
 class PlayerProfile(models.Model):
@@ -61,3 +62,46 @@ class OnlineGame(models.Model):
 
     def __str__(self) -> str:
         return f"{self.white_player} vs {self.black_player} ({self.status})"
+
+
+class ChessPuzzle(models.Model):
+    fen = models.TextField()
+    solutions_uci = models.JSONField(default=list)
+    position_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+
+class PuzzleAttempt(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="chess_puzzle_attempts",
+    )
+    session_hash = models.CharField(max_length=64, blank=True)
+    puzzle = models.ForeignKey(
+        ChessPuzzle,
+        on_delete=models.CASCADE,
+        related_name="attempts",
+    )
+    solved = models.BooleanField(default=False)
+    attempted_at = models.DateTimeField(auto_now_add=True)
+    solved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "puzzle"],
+                condition=Q(user__isnull=False),
+                name="unique_user_chess_puzzle_attempt",
+            ),
+            models.UniqueConstraint(
+                fields=["session_hash", "puzzle"],
+                condition=Q(user__isnull=True),
+                name="unique_session_chess_puzzle_attempt",
+            ),
+        ]
