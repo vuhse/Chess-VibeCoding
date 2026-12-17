@@ -5,25 +5,38 @@ const turnIndicator = document.querySelector("#turn-indicator");
 const moveList = document.querySelector("#move-list");
 const moveCount = document.querySelector("#move-count");
 const promotionDialog = document.querySelector("#promotion-dialog");
-
-const pieces = {
-  K: ["♔", "white"], Q: ["♕", "white"], R: ["♖", "white"], B: ["♗", "white"], N: ["♘", "white"], P: ["♙", "white"],
-  k: ["♚", "black"], q: ["♛", "black"], r: ["♜", "black"], b: ["♝", "black"], n: ["♞", "black"], p: ["♟", "black"],
+const themeSelect = document.querySelector("#board-theme");
+const appearanceDialog = document.querySelector("#appearance-dialog");
+const boardThemes = new Set(["green", "blue", "wood"]);
+const difficultyProfiles = {
+  easy: { skill: 0, depth: 6, label: "Начинающий" },
+  casual: { skill: 5, depth: 8, label: "Любитель" },
+  club: { skill: 12, depth: 10, label: "Клубный" },
+  strong: { skill: 20, depth: 12, label: "Сильный" },
 };
 
 let game = null;
 let selectedSquare = null;
 let moveHistory = [];
 let mode = "game";
+let opponentMode = localStorage.getItem("chess-opponent-mode") === "bot" ? "bot" : "local";
+let humanColor = localStorage.getItem("chess-human-color") === "black" ? "black" : "white";
+let botDifficulty = Object.hasOwn(difficultyProfiles, localStorage.getItem("chess-bot-difficulty"))
+  ? localStorage.getItem("chess-bot-difficulty")
+  : "casual";
 let puzzleSolved = false;
 let isSubmittingMove = false;
+let isBotThinking = false;
 let requestError = null;
+let engineError = null;
 let pendingPromotionMoves = [];
-
-const promotionSymbols = {
-  white: { q: "♕", r: "♖", b: "♗", n: "♘" },
-  black: { q: "♛", r: "♜", b: "♝", n: "♞" },
-};
+let engineWorker = null;
+let engineInitialization = null;
+let engineInitializationResolve = null;
+let engineInitializationReject = null;
+let engineFailure = null;
+let engineReadyWaiters = [];
+let engineSearch = null;
 
 function parseFen(fen) {
   const rows = fen.split(" ")[0].split("/");
@@ -44,25 +57,62 @@ function squareName(index) {
   return `${String.fromCharCode(97 + (index % 8))}${8 - Math.floor(index / 8)}`;
 }
 
+function renderCoordinates() {
+  const rankCoordinates = document.querySelector("#rank-coordinates");
+  const fileCoordinates = document.querySelector("#file-coordinates");
+  const flipped = opponentMode === "bot" && humanColor === "black";
+  rankCoordinates.replaceChildren();
+  fileCoordinates.replaceChildren();
+  for (let index = 0; index < 8; index += 1) {
+    const label = document.createElement("span");
+    label.textContent = flipped ? index + 1 : 8 - index;
+    rankCoordinates.append(label);
+  }
+  for (let index = 0; index < 8; index += 1) {
+    const label = document.createElement("span");
+    label.textContent = String.fromCharCode(97 + (flipped ? 7 - index : index));
+    fileCoordinates.append(label);
+  }
+}
+
+function pieceColor(piece) {
+  return piece === piece.toUpperCase() ? "white" : "black";
+}
+
+function pieceAssetName(piece) {
+  return `${pieceColor(piece) === "white" ? "w" : "b"}${piece.toUpperCase()}`;
+}
+
+function pieceImage(piece) {
+  const image = document.createElement("img");
+  image.className = `piece ${pieceColor(piece)}`;
+  image.src = `${boardElement.dataset.pieceBase}/${pieceAssetName(piece)}.svg`;
+  image.alt = "";
+  image.draggable = false;
+  return image;
+}
+
 function renderBoard() {
   boardElement.replaceChildren();
+  renderCoordinates();
   if (!game) return;
   const position = parseFen(game.fen);
-  for (let index = 0; index < 64; index += 1) {
+  const flipped = opponentMode === "bot" && humanColor === "black";
+  const botTurn = opponentMode === "bot" && game.turn !== humanColor;
+  for (let displayIndex = 0; displayIndex < 64; displayIndex += 1) {
+    const index = flipped ? 63 - displayIndex : displayIndex;
     const square = document.createElement("button");
     const name = squareName(index);
     const piece = position[index];
     square.type = "button";
-    square.className = `square ${(Math.floor(index / 8) + index % 8) % 2 ? "dark-square" : "light-square"}`;
+    square.className = `square ${(Math.floor(displayIndex / 8) + displayIndex % 8) % 2 ? "dark-square" : "light-square"}`;
     square.dataset.square = name;
-    square.disabled = isSubmittingMove;
+    square.disabled = isSubmittingMove || isBotThinking || botTurn;
     square.setAttribute("role", "gridcell");
-    square.setAttribute("aria-label", `${name}${piece ? `, ${pieces[piece][1] === "white" ? "белая" : "чёрная"} фигура` : ""}`);
+    square.setAttribute("aria-label", `${name}${piece ? `, ${pieceColor(piece) === "white" ? "белая" : "чёрная"} фигура` : ""}`);
+    square.setAttribute("aria-pressed", selectedSquare === name ? "true" : "false");
     if (piece) {
-      const pieceElement = document.createElement("span");
-      pieceElement.className = `piece ${pieces[piece][1]}`;
-      pieceElement.textContent = pieces[piece][0];
-      square.append(pieceElement);
+      square.append(pieceImage(piece));
     }
     if (selectedSquare === name) square.classList.add("selected");
     if (selectedSquare && game.legalMoves.some((move) => move.startsWith(selectedSquare) && move.slice(2, 4) === name)) {
@@ -71,6 +121,30 @@ function renderBoard() {
     square.addEventListener("click", () => selectSquare(name));
     boardElement.append(square);
   }
+}
+
+function renderPlayers() {
+  const topColor = opponentMode === "bot" && humanColor === "black" ? "white" : "black";
+  const bottomColor = topColor === "white" ? "black" : "white";
+  const topIsHuman = opponentMode === "bot" && topColor === humanColor;
+  const bottomIsHuman = opponentMode === "bot" && bottomColor === humanColor;
+  const topName = document.querySelector("#top-player-name");
+  const topCaption = document.querySelector("#top-player-caption");
+  const topAvatar = document.querySelector("#top-player-avatar");
+  const bottomName = document.querySelector("#bottom-player-name");
+  const bottomCaption = document.querySelector("#bottom-player-caption");
+  const bottomAvatar = document.querySelector("#bottom-player-avatar");
+
+  topName.textContent = opponentMode === "bot" ? topIsHuman ? "Ты" : "Stockfish" : topColor === "white" ? "Белые" : "Чёрные";
+  topCaption.textContent = opponentMode === "bot" ? topIsHuman ? "Твои фигуры" : `Stockfish · ${difficultyProfiles[botDifficulty].label}` : "Играйте по очереди";
+  topAvatar.textContent = topColor === "white" ? "♙" : "♟";
+  topAvatar.className = `player-avatar ${topColor === "white" ? "light-avatar" : "dark-avatar"}`;
+
+  bottomName.textContent = opponentMode === "bot" ? bottomIsHuman ? "Ты" : "Stockfish" : bottomColor === "white" ? "Белые" : "Чёрные";
+  bottomCaption.textContent = opponentMode === "bot" ? bottomIsHuman ? "Твои фигуры" : `Stockfish · ${difficultyProfiles[botDifficulty].label}` : "Играйте по очереди";
+  bottomAvatar.textContent = bottomColor === "white" ? "♙" : "♟";
+  bottomAvatar.className = `player-avatar ${bottomColor === "white" ? "light-avatar" : "dark-avatar"}`;
+
 }
 
 function renderStatus() {
@@ -87,27 +161,49 @@ function renderStatus() {
     document.querySelector("#game-status").textContent = "Ошибка";
     return;
   }
+  if (engineError) {
+    statusTitle.textContent = "Не удалось запустить Stockfish.";
+    statusCopy.textContent = engineError;
+    document.querySelector("#game-status").textContent = "Ошибка";
+    return;
+  }
   const isWhite = game.turn === "white";
-  turnIndicator.textContent = game.status === "checkmate" || game.status === "draw"
-    ? game.result === "1-0" ? "БЕЛЫЕ ПОБЕДИЛИ" : game.result === "0-1" ? "ЧЁРНЫЕ ПОБЕДИЛИ" : "НИЧЬЯ"
-    : `ХОД ${isWhite ? "БЕЛЫХ" : "ЧЁРНЫХ"}`;
+  const isBotTurn = opponentMode === "bot" && game.turn !== humanColor;
+  const isFinished = game.status === "checkmate" || game.status === "draw";
+  if (isFinished) {
+    turnIndicator.textContent = game.status === "draw"
+      ? "НИЧЬЯ"
+      : game.result === "1-0" ? "БЕЛЫЕ ПОБЕДИЛИ" : "ЧЁРНЫЕ ПОБЕДИЛИ";
+  } else if (opponentMode === "bot") {
+    turnIndicator.textContent = isBotTurn ? "ХОД STOCKFISH" : "ТВОЙ ХОД";
+  } else {
+    turnIndicator.textContent = `ХОД ${isWhite ? "БЕЛЫХ" : "ЧЁРНЫХ"}`;
+  }
   if (game.status === "checkmate") {
     statusTitle.textContent = `Мат! ${game.result === "1-0" ? "Белые победили." : "Чёрные победили."}`;
     statusCopy.textContent = "Начни новую партию и попробуй ещё раз.";
   } else if (game.status === "draw") {
     statusTitle.textContent = "Партия завершилась вничью.";
     statusCopy.textContent = "Начни новую партию, чтобы сыграть ещё.";
-  } else if (game.status === "check") {
-    statusTitle.textContent = `Шах ${isWhite ? "белому" : "чёрному"} королю!`;
-    statusCopy.textContent = "Найди ход, который спасёт короля.";
   } else if (mode === "puzzle") {
     statusTitle.textContent = puzzleSolved ? "Отлично! Задача решена." : "Ход чёрных — поставь мат.";
     statusCopy.textContent = puzzleSolved ? "Ферзь поставил мат одним ходом." : "Найди ход ферзём на h4.";
+  } else if (opponentMode === "bot" && isBotTurn) {
+    statusTitle.textContent = game.status === "check" ? "Шах! Stockfish ищет защиту…" : "Stockfish думает…";
+    statusCopy.textContent = `Уровень: ${difficultyProfiles[botDifficulty].label}.`;
+  } else if (game.status === "check") {
+    statusTitle.textContent = `Шах ${isWhite ? "белому" : "чёрному"} королю!`;
+    statusCopy.textContent = "Найди ход, который спасёт короля.";
+  } else if (opponentMode === "bot") {
+    statusTitle.textContent = "Твой ход.";
+    statusCopy.textContent = "Выбери фигуру и найди сильный ход.";
   } else {
     statusTitle.textContent = `Ход ${isWhite ? "белых" : "чёрных"}.`;
     statusCopy.textContent = isWhite ? "Ты играешь за белых — сделай первый ход." : "Теперь ход соперника за чёрных.";
   }
-  document.querySelector("#game-status").textContent = game.status === "checkmate" ? "Партия окончена" : mode === "puzzle" ? "Задача на мат" : "Всё готово";
+  document.querySelector("#game-status").textContent = isFinished
+    ? "Партия окончена"
+    : mode === "puzzle" ? "Задача на мат" : opponentMode === "bot" ? "Игра против Stockfish" : "Всё готово";
 }
 
 function renderMoves() {
@@ -136,12 +232,31 @@ function renderMoves() {
   moveCount.textContent = `${moveHistory.length} ${moveHistory.length === 1 ? "ход" : moveHistory.length > 1 && moveHistory.length < 5 ? "хода" : "ходов"}`;
 }
 
+function renderOpponentControls() {
+  const isLocked = isSubmittingMove || isBotThinking;
+  document.querySelector("#mode-local").classList.toggle("active", opponentMode === "local");
+  document.querySelector("#mode-local").setAttribute("aria-pressed", opponentMode === "local");
+  document.querySelector("#mode-bot").classList.toggle("active", opponentMode === "bot");
+  document.querySelector("#mode-bot").setAttribute("aria-pressed", opponentMode === "bot");
+  document.querySelector("#mode-local").disabled = isLocked;
+  document.querySelector("#mode-bot").disabled = isLocked;
+  document.querySelector("#bot-settings").hidden = opponentMode !== "bot";
+  document.querySelector("#human-color").value = humanColor;
+  document.querySelector("#human-color").disabled = isLocked;
+  document.querySelector("#bot-difficulty").value = botDifficulty;
+  document.querySelector("#bot-difficulty").disabled = isLocked;
+}
+
 function render() {
+  renderPlayers();
+  renderOpponentControls();
   renderBoard();
   renderStatus();
   renderMoves();
-  document.querySelector("#new-game").disabled = isSubmittingMove;
-  document.querySelector("#start-puzzle").disabled = isSubmittingMove;
+  const isLocked = isSubmittingMove || isBotThinking;
+  document.querySelector("#new-game").disabled = isLocked;
+  document.querySelector("#start-puzzle").disabled = isLocked;
+  document.querySelector(".puzzle-link").disabled = isLocked;
 }
 
 function getCsrfToken() {
@@ -171,8 +286,149 @@ async function fetchGame(url, method = "GET", payload = null) {
   return data;
 }
 
+function rejectEngineRequests(error) {
+  engineFailure = error;
+  if (engineInitializationReject) engineInitializationReject(error);
+  for (const waiter of engineReadyWaiters.splice(0)) {
+    clearTimeout(waiter.timeout);
+    waiter.reject(error);
+  }
+  if (engineSearch) {
+    clearTimeout(engineSearch.timeout);
+    engineSearch.reject(error);
+    engineSearch = null;
+  }
+  if (engineWorker) {
+    engineWorker.terminate();
+    engineWorker = null;
+  }
+}
+
+function handleEngineMessage(event) {
+  const line = String(event.data).trim();
+  if (line === "uciok" && engineInitializationResolve) {
+    engineInitializationResolve();
+    return;
+  }
+  if (line === "readyok") {
+    const waiter = engineReadyWaiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timeout);
+      waiter.resolve();
+    }
+    return;
+  }
+  if (line.startsWith("bestmove ") && engineSearch) {
+    const search = engineSearch;
+    engineSearch = null;
+    clearTimeout(search.timeout);
+    const move = line.match(/^bestmove\s+([a-h][1-8][a-h][1-8][qrbn]?)(?:\s|$)/)?.[1];
+    if (move) search.resolve(move);
+    else search.reject(new Error("Stockfish не нашёл допустимый ход."));
+  }
+}
+
+function ensureEngine() {
+  if (engineFailure) return Promise.reject(engineFailure);
+  if (engineInitialization) return engineInitialization;
+
+  engineWorker = new Worker(boardElement.dataset.engineUrl);
+  engineWorker.addEventListener("message", handleEngineMessage);
+  engineWorker.addEventListener("error", (event) => {
+    rejectEngineRequests(new Error(event.message || "Не удалось загрузить Stockfish."));
+  });
+  engineInitialization = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      rejectEngineRequests(new Error("Stockfish не ответил при запуске."));
+    }, 20000);
+    engineInitializationResolve = () => {
+      clearTimeout(timeout);
+      engineInitializationResolve = null;
+      engineInitializationReject = null;
+      resolve();
+    };
+    engineInitializationReject = (error) => {
+      clearTimeout(timeout);
+      engineInitializationResolve = null;
+      engineInitializationReject = null;
+      reject(error);
+    };
+  });
+  engineWorker.postMessage("uci");
+  return engineInitialization;
+}
+
+function waitForEngineReady() {
+  return new Promise((resolve, reject) => {
+    const waiter = {
+      resolve,
+      reject,
+      timeout: setTimeout(() => {
+        engineReadyWaiters = engineReadyWaiters.filter((candidate) => candidate !== waiter);
+        reject(new Error("Stockfish долго отвечает на настройку."));
+      }, 10000),
+    };
+    engineReadyWaiters.push(waiter);
+    engineWorker.postMessage("isready");
+  });
+}
+
+async function searchEngineMove(fen) {
+  await ensureEngine();
+  const profile = difficultyProfiles[botDifficulty];
+  engineWorker.postMessage(`setoption name Skill Level value ${profile.skill}`);
+  await waitForEngineReady();
+  engineWorker.postMessage(`position fen ${fen}`);
+  const movePromise = new Promise((resolve, reject) => {
+    engineSearch = {
+      resolve,
+      reject,
+      timeout: setTimeout(() => {
+        engineSearch = null;
+        engineWorker.postMessage("stop");
+        reject(new Error("Stockfish не успел выбрать ход."));
+      }, 30000),
+    };
+  });
+  engineWorker.postMessage(`go depth ${profile.depth}`);
+  return movePromise;
+}
+
+async function maybePlayBotTurn() {
+  if (
+    !game ||
+    opponentMode !== "bot" ||
+    mode === "puzzle" ||
+    game.turn === humanColor ||
+    game.status === "checkmate" ||
+    game.status === "draw" ||
+    isSubmittingMove ||
+    isBotThinking
+  ) return;
+
+  isBotThinking = true;
+  engineError = null;
+  render();
+  try {
+    const move = await searchEngineMove(game.fen);
+    isBotThinking = false;
+    await playMove(move);
+  } catch (error) {
+    isBotThinking = false;
+    engineError = error.message;
+    render();
+  }
+}
+
 function selectSquare(square) {
-  if (!game || isSubmittingMove || game.status === "checkmate" || game.status === "draw") return;
+  if (
+    !game ||
+    isSubmittingMove ||
+    isBotThinking ||
+    (opponentMode === "bot" && game.turn !== humanColor) ||
+    game.status === "checkmate" ||
+    game.status === "draw"
+  ) return;
   const matchingMoves = selectedSquare
     ? game.legalMoves.filter((move) => move.startsWith(selectedSquare) && move.slice(2, 4) === square)
     : [];
@@ -198,7 +454,11 @@ function showPromotionPicker(moves) {
   pendingPromotionMoves = moves;
   for (const button of promotionDialog.querySelectorAll("[data-promotion]")) {
     const piece = button.dataset.promotion;
-    button.textContent = promotionSymbols[game.turn][piece];
+    const asset = `${game.turn === "white" ? "w" : "b"}${piece.toUpperCase()}`;
+    const image = document.createElement("img");
+    image.src = `${boardElement.dataset.pieceBase}/${asset}.svg`;
+    image.alt = "";
+    button.replaceChildren(image);
   }
   promotionDialog.showModal();
 }
@@ -207,6 +467,7 @@ async function playMove(move) {
   selectedSquare = null;
   isSubmittingMove = true;
   requestError = null;
+  engineError = null;
   render();
   try {
     game = await fetchGame("/api/game/move/", "POST", { move });
@@ -219,11 +480,13 @@ async function playMove(move) {
     isSubmittingMove = false;
     render();
   }
+  if (!requestError) await maybePlayBotTurn();
 }
 
 async function startNewGame() {
   selectedSquare = null;
   requestError = null;
+  engineError = null;
   isSubmittingMove = true;
   render();
   try {
@@ -237,11 +500,15 @@ async function startNewGame() {
     isSubmittingMove = false;
     render();
   }
+  if (!requestError) await maybePlayBotTurn();
 }
 
 async function startPuzzle() {
   selectedSquare = null;
   requestError = null;
+  engineError = null;
+  opponentMode = "local";
+  localStorage.setItem("chess-opponent-mode", opponentMode);
   isSubmittingMove = true;
   render();
   try {
@@ -272,6 +539,17 @@ async function loadCurrentGame() {
     isSubmittingMove = false;
     render();
   }
+  if (!requestError) await maybePlayBotTurn();
+}
+
+async function changeOpponentMode(nextMode) {
+  if (nextMode === opponentMode) return;
+  opponentMode = nextMode;
+  localStorage.setItem("chess-opponent-mode", opponentMode);
+  engineError = null;
+  selectedSquare = null;
+  render();
+  await startNewGame();
 }
 
 const lessons = {
@@ -289,6 +567,30 @@ const lessons = {
 
 document.querySelector("#new-game").addEventListener("click", startNewGame);
 document.querySelector("#start-puzzle").addEventListener("click", startPuzzle);
+document.querySelector(".puzzle-link").addEventListener("click", startPuzzle);
+document.querySelector("#mode-local").addEventListener("click", () => changeOpponentMode("local"));
+document.querySelector("#mode-bot").addEventListener("click", () => changeOpponentMode("bot"));
+document.querySelector("#human-color").addEventListener("change", (event) => {
+  humanColor = event.target.value;
+  localStorage.setItem("chess-human-color", humanColor);
+  engineError = null;
+  startNewGame();
+});
+document.querySelector("#bot-difficulty").addEventListener("change", (event) => {
+  if (!Object.hasOwn(difficultyProfiles, event.target.value)) return;
+  botDifficulty = event.target.value;
+  localStorage.setItem("chess-bot-difficulty", botDifficulty);
+  render();
+});
+document.querySelector("#appearance-button").addEventListener("click", () => appearanceDialog.showModal());
+themeSelect.addEventListener("change", () => {
+  if (!boardThemes.has(themeSelect.value)) return;
+  document.body.dataset.boardTheme = themeSelect.value;
+  localStorage.setItem("chess-board-theme", themeSelect.value);
+});
+const savedTheme = localStorage.getItem("chess-board-theme");
+document.body.dataset.boardTheme = boardThemes.has(savedTheme) ? savedTheme : "green";
+themeSelect.value = document.body.dataset.boardTheme;
 document.querySelectorAll(".lesson-card").forEach((card) => {
   card.querySelector("button").addEventListener("click", () => {
     const lesson = lessons[card.dataset.lesson];

@@ -1,0 +1,11 @@
+Stockfish.js 19.0.2, Lite single-threaded WebAssembly build
+
+The Stockfish engine code is Copyright (C) the Stockfish developers and is
+distributed under the GNU General Public License, version 3. The license text
+is included in Copying.txt. The engine is bundled without modification.
+
+Upstream project and corresponding source code:
+https://github.com/nmrugg/stockfish.js/tree/v19.0.2
+https://github.com/official-stockfish/Stockfish
+
+The AUTHORS file contains upstream author credits.

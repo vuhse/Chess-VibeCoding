@@ -4,78 +4,120 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101712">
-  <meta name="description" content="Бесплатно играй в шахматы, изучай тактику и решай задачи.">
-  <title>Шахматы — играй и учись</title>
+  <meta name="theme-color" content="#262421">
+  <meta name="description" content="Играй в шахматы, изучай тактику и решай задачи бесплатно.">
+  <title>Ход конём — шахматы и обучение</title>
   <link rel="stylesheet" href="{% static 'chess_app/site.css' %}">
   <script src="{% static 'chess_app/site.js' %}" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Шахматы — главная">
-      <span class="brand-icon" aria-hidden="true">♞</span>
-      <span>ход конём<span class="brand-dot">.</span></span>
+      <span class="brand-mark" aria-hidden="true">♞</span>
+      <span class="brand-word">ход конём<span class="brand-dot">.</span></span>
     </a>
     <nav class="main-nav" aria-label="Главная навигация">
-      <a class="nav-link active" href="#play">Играть</a>
-      <a class="nav-link" href="#learn">Обучение</a>
+      <a class="nav-link active" href="#play"><span aria-hidden="true">♟</span> Играть</a>
+      <a class="nav-link" href="#learn">Уроки и задачи</a>
     </nav>
-    <a class="top-cta" href="#learn">Начать учиться <span aria-hidden="true">↗</span></a>
+    <div class="topbar-actions">
+      <span class="free-label"><span class="online-dot"></span> БЕСПЛАТНО</span>
+      <button class="settings-button" id="appearance-button" type="button" aria-label="Настроить оформление" title="Оформление">
+        <span aria-hidden="true">⚙</span>
+      </button>
+    </div>
   </header>
 
-  <main>
-    <section class="hero" aria-labelledby="hero-title">
-      <div>
-        <p class="eyebrow"><span class="eyebrow-dot"></span> ТВОЙ ШАХМАТНЫЙ КЛУБ</p>
-        <h1 id="hero-title">Думай на ход<br><span class="accent-text">вперёд.</span></h1>
+  <main class="main-shell">
+    <section class="welcome-row" aria-labelledby="hero-title">
+      <div class="welcome-copy">
+        <p class="eyebrow"><span class="eyebrow-dot"></span> ТВОЯ ШАХМАТНАЯ ПЛОЩАДКА</p>
+        <h1 id="hero-title">Хорошая партия<br><span>начинается с хода.</span></h1>
       </div>
-      <p class="hero-copy">Играй, разбирайся в тактике и становись сильнее —<br class="desktop-break"> бесплатно и в своём темпе.</p>
+      <p class="hero-copy">Играй, учись и находи красивые решения.<br>Без рейтингового давления — просто шахматы.</p>
     </section>
 
     <section class="play-layout" id="play" aria-label="Шахматная партия">
-      <div class="board-column">
-        <div class="board-frame">
-          <div class="board-topline">
-            <div class="player-name"><span class="avatar dark-avatar">♟</span><span>Чёрные <small>Твой соперник</small></span></div>
-            <span class="player-tag">ЛОКАЛЬНАЯ ПАРТИЯ</span>
+      <div class="board-card">
+        <div class="board-player top-player">
+          <div class="player-identity">
+            <span class="player-avatar dark-avatar" id="top-player-avatar" aria-hidden="true">♟</span>
+            <span><strong id="top-player-name">Чёрные</strong><small id="top-player-caption">Твой соперник</small></span>
           </div>
-          <div class="board-wrap">
-            <div class="coordinates coordinates-left" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
-            <div id="chess-board" class="chess-board" role="grid" aria-label="Шахматная доска"></div>
-            <div class="coordinates coordinates-right" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+        </div>
+        <div class="board-area">
+          <div class="rank-coordinates" id="rank-coordinates" aria-hidden="true"></div>
+          <div class="board-column">
+            <div
+              id="chess-board"
+              class="chess-board"
+              data-piece-base="{% static 'chess_app/pieces/cburnett' %}"
+              data-engine-url="{% static 'vendor/stockfish/19/stockfish-19-lite-single.js' %}"
+              role="grid"
+              aria-label="Шахматная доска"
+            ></div>
+            <div class="file-coordinates" id="file-coordinates" aria-hidden="true"></div>
           </div>
-          <div class="board-bottomline">
-            <div class="player-name"><span class="avatar light-avatar">♙</span><span>Белые <small>Ты играешь за белых</small></span></div>
-            <span class="player-tag" id="turn-indicator">ХОД БЕЛЫХ</span>
+        </div>
+        <div class="board-player bottom-player">
+          <div class="player-identity">
+            <span class="player-avatar light-avatar" id="bottom-player-avatar" aria-hidden="true">♙</span>
+            <span><strong id="bottom-player-name">Белые</strong><small id="bottom-player-caption">Ты играешь за белых</small></span>
           </div>
         </div>
       </div>
 
-      <aside class="game-panel" aria-label="Управление партией">
+      <aside class="game-panel">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">ТВОЯ ПАРТИЯ</p>
+            <p class="eyebrow">ПАРТИЯ</p>
             <h2 id="game-status">Всё готово</h2>
           </div>
-          <span class="live-dot" aria-hidden="true"></span>
+          <span class="panel-live" id="turn-indicator"><span class="online-dot"></span> ЛОКАЛЬНО</span>
+        </div>
+        <div class="opponent-toggle" role="group" aria-label="Режим игры">
+          <button class="mode-button active" id="mode-local" type="button" aria-pressed="true">Вдвоём</button>
+          <button class="mode-button" id="mode-bot" type="button" aria-pressed="false">Против Stockfish</button>
+        </div>
+        <div class="bot-settings" id="bot-settings" hidden>
+          <label for="human-color">
+            <span>Твой цвет</span>
+            <select id="human-color">
+              <option value="white">Белые</option>
+              <option value="black">Чёрные</option>
+            </select>
+          </label>
+          <label for="bot-difficulty">
+            <span>Сложность</span>
+            <select id="bot-difficulty">
+              <option value="easy">Начинающий</option>
+              <option value="casual">Любитель</option>
+              <option value="club">Клубный</option>
+              <option value="strong">Сильный</option>
+            </select>
+          </label>
         </div>
         <div class="status-card">
           <span class="status-icon" aria-hidden="true">♟</span>
-          <div><strong id="status-title">Твой ход за белых</strong><p id="status-copy">Нажми на фигуру, а затем на клетку хода.</p></div>
+          <div>
+            <strong id="status-title">Твой ход за белых</strong>
+            <p id="status-copy" aria-live="polite">Нажми на фигуру, а затем на клетку хода.</p>
+          </div>
         </div>
         <div class="moves-heading"><span>ХОДЫ ПАРТИИ</span><span id="move-count">0 ходов</span></div>
         <ol class="move-list" id="move-list" aria-label="Список ходов">
           <li class="empty-moves">Твои ходы появятся здесь</li>
         </ol>
-        <button class="primary-button" id="new-game" type="button"><span aria-hidden="true">↻</span> Новая партия</button>
-        <p class="game-hint"><span aria-hidden="true">✦</span> Играйте по очереди за одним экраном.</p>
+        <button class="primary-button" id="new-game" type="button"><span aria-hidden="true">＋</span> Новая партия</button>
+        <button class="secondary-button" id="start-puzzle" type="button"><span aria-hidden="true">✳</span> Задача дня <span aria-hidden="true">→</span></button>
+        <p class="game-hint"><span aria-hidden="true">✦</span> Бесплатно. Без регистрации.</p>
       </aside>
     </section>
 
     <section class="learn-section" id="learn" aria-labelledby="learn-title">
       <div class="section-heading">
-        <div><p class="eyebrow">МАЛЕНЬКИЕ ШАГИ — БОЛЬШОЙ ПРОГРЕСС</p><h2 id="learn-title">Прокачай свою игру<span class="accent-text">.</span></h2></div>
-        <span class="free-badge">ВСЁ БЕСПЛАТНО</span>
+        <div><p class="eyebrow">УЧИСЬ В СВОЁМ ТЕМПЕ</p><h2 id="learn-title">Понимай игру глубже<span class="accent-text">.</span></h2></div>
+        <a class="all-lessons-link" href="#learn">Все материалы <span aria-hidden="true">↗</span></a>
       </div>
       <div class="learning-grid">
         <article class="learn-card lesson-card" data-lesson="pieces">
@@ -97,12 +139,31 @@
           <span class="card-label">ЗАДАЧА ДНЯ · ТАКТИКА</span>
           <h3>Найди лучший ход</h3>
           <p>Мат в один ход. Посмотри на позицию и найди решение.</p>
-          <button class="text-button" id="start-puzzle" type="button">Решить задачу <span aria-hidden="true">→</span></button>
+          <button class="text-button puzzle-link" type="button">Решить задачу <span aria-hidden="true">→</span></button>
         </article>
       </div>
     </section>
   </main>
-  <footer class="footer"><a class="brand footer-brand" href="/"><span class="brand-icon" aria-hidden="true">♞</span><span>ход конём<span class="brand-dot">.</span></span></a><span>Шахматы для всех. Бесплатно и без лишнего.</span></footer>
+  <footer class="footer">
+    <a class="brand footer-brand" href="/"><span class="brand-mark" aria-hidden="true">♞</span><span class="brand-word">ход конём<span class="brand-dot">.</span></span></a>
+    <span>Шахматы для всех. Бесплатно и без лишнего.</span>
+    <a class="footer-credit" href="{% static 'chess_app/pieces/ATTRIBUTION.txt' %}">Авторы фигур</a>
+  </footer>
+
+  <dialog class="appearance-dialog" id="appearance-dialog" aria-labelledby="appearance-title">
+    <form method="dialog"><button class="dialog-close" aria-label="Закрыть настройки">×</button></form>
+    <p class="eyebrow">ПОДСТРОЙ ПОД СЕБЯ</p>
+    <h2 id="appearance-title">Оформление доски</h2>
+    <label class="setting-row" for="board-theme">
+      <span><strong>Цвет доски</strong><small>Выбери привычную палитру</small></span>
+      <select id="board-theme">
+        <option value="green">Классическая</option>
+        <option value="blue">Сине-серая</option>
+        <option value="wood">Ореховая</option>
+      </select>
+    </label>
+    <p class="settings-note">Фигуры — набор Cburnett от Lichess. <a href="{% static 'chess_app/pieces/ATTRIBUTION.txt' %}">Лицензия и авторы</a>.</p>
+  </dialog>
 
   <dialog class="lesson-dialog" id="lesson-dialog" aria-labelledby="dialog-title">
     <form method="dialog"><button class="dialog-close" aria-label="Закрыть урок">×</button></form>

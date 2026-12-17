@@ -1,0 +1,13 @@
+Chess piece artwork: Cburnett (Colin M. L. Burnett).
+
+The SVG files in cburnett/ are copied without modification from the Lichess
+piece set:
+https://github.com/lichess-org/lila/tree/master/public/piece/cburnett
+
+The original works are available from Wikimedia Commons under CC BY-SA 3.0
+and GNU Free Documentation License 1.2 or later. Example source and
+attribution:
+https://commons.wikimedia.org/wiki/File:Chess_nlt45.svg
+
+CC BY-SA 3.0:
+https://creativecommons.org/licenses/by-sa/3.0/
