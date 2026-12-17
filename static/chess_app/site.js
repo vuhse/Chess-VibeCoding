@@ -206,8 +206,14 @@ function renderStatus() {
     statusTitle.textContent = "Партия завершилась вничью.";
     statusCopy.textContent = "Начни новую партию, чтобы сыграть ещё.";
   } else if (mode === "puzzle") {
-    statusTitle.textContent = puzzleSolved ? "Отлично! Задача решена." : "Ход чёрных — поставь мат.";
-    statusCopy.textContent = puzzleSolved ? "Ферзь поставил мат одним ходом." : "Найди ход ферзём на h4.";
+    const puzzleColor = game.puzzleColor || game.turn;
+    const puzzleColorLabel = puzzleColor === "white" ? "белых" : "чёрных";
+    statusTitle.textContent = puzzleSolved
+      ? "Отлично! Задача решена."
+      : `Ход ${puzzleColorLabel} — поставь мат.`;
+    statusCopy.textContent = puzzleSolved
+      ? "Отличный ход! Попробуй решить следующую задачу."
+      : "Найди ход, который завершит партию матом.";
   } else if (opponentMode === "online" && game.turn !== game.yourColor && !isFinished) {
     statusTitle.textContent = "Ход соперника.";
     statusCopy.textContent = "Ждём следующий ход.";
