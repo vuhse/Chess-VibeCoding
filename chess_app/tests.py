@@ -1,5 +1,6 @@
 import json
 
+import chess
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -66,6 +67,27 @@ class ChessSiteTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("error", response.json())
         self.assertEqual(self.client.get(reverse("current-game")).json()["fen"], initial["fen"])
+
+    def test_selected_promotion_piece_is_preserved(self):
+        session = self.client.session
+        session["chess_game"] = {
+            "fen": "7k/P7/8/8/8/8/8/7K w - - 0 1",
+            "moves": [],
+            "mode": "game",
+        }
+        session.save()
+        start = self.client.get(reverse("current-game")).json()
+
+        response = self.post_move("a7a8n")
+        result = response.json()
+
+        self.assertCountEqual(
+            [move for move in start["legalMoves"] if move.startswith("a7a8")],
+            ["a7a8q", "a7a8r", "a7a8b", "a7a8n"],
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(result["lastMove"], "a8=N")
+        self.assertEqual(chess.Board(result["fen"]).piece_at(chess.A8), chess.Piece(chess.KNIGHT, chess.WHITE))
 
     def test_puzzle_is_loaded_on_server_and_checkmate_is_reported(self):
         start = self.client.post(reverse("start-puzzle")).json()
