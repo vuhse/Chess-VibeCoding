@@ -15,4 +15,4 @@ python manage.py runserver
 
 Откройте http://127.0.0.1:8000. Для проверки запустите `python manage.py test`.
 
-> Перед публикацией замените `SECRET_KEY`, настройте `DEBUG`, `ALLOWED_HOSTS` и параметры production-сервера в `chess_site/settings.py`.
+Для production задайте переменные окружения `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0` и `DJANGO_ALLOWED_HOSTS`. Без явного ключа приложение в production не запустится.
