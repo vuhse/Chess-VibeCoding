@@ -5,11 +5,9 @@ const turnIndicator = document.querySelector("#turn-indicator");
 const moveList = document.querySelector("#move-list");
 const moveCount = document.querySelector("#move-count");
 const promotionDialog = document.querySelector("#promotion-dialog");
-
-const pieces = {
-  K: ["♔", "white"], Q: ["♕", "white"], R: ["♖", "white"], B: ["♗", "white"], N: ["♘", "white"], P: ["♙", "white"],
-  k: ["♚", "black"], q: ["♛", "black"], r: ["♜", "black"], b: ["♝", "black"], n: ["♞", "black"], p: ["♟", "black"],
-};
+const themeSelect = document.querySelector("#board-theme");
+const appearanceDialog = document.querySelector("#appearance-dialog");
+const boardThemes = new Set(["green", "blue", "wood"]);
 
 let game = null;
 let selectedSquare = null;
@@ -19,11 +17,6 @@ let puzzleSolved = false;
 let isSubmittingMove = false;
 let requestError = null;
 let pendingPromotionMoves = [];
-
-const promotionSymbols = {
-  white: { q: "♕", r: "♖", b: "♗", n: "♘" },
-  black: { q: "♛", r: "♜", b: "♝", n: "♞" },
-};
 
 function parseFen(fen) {
   const rows = fen.split(" ")[0].split("/");
@@ -44,8 +37,43 @@ function squareName(index) {
   return `${String.fromCharCode(97 + (index % 8))}${8 - Math.floor(index / 8)}`;
 }
 
+function renderCoordinates() {
+  const rankCoordinates = document.querySelector("#rank-coordinates");
+  const fileCoordinates = document.querySelector("#file-coordinates");
+  rankCoordinates.replaceChildren();
+  fileCoordinates.replaceChildren();
+  for (let rank = 8; rank >= 1; rank -= 1) {
+    const label = document.createElement("span");
+    label.textContent = rank;
+    rankCoordinates.append(label);
+  }
+  for (let file = 0; file < 8; file += 1) {
+    const label = document.createElement("span");
+    label.textContent = String.fromCharCode(97 + file);
+    fileCoordinates.append(label);
+  }
+}
+
+function pieceColor(piece) {
+  return piece === piece.toUpperCase() ? "white" : "black";
+}
+
+function pieceAssetName(piece) {
+  return `${pieceColor(piece) === "white" ? "w" : "b"}${piece.toUpperCase()}`;
+}
+
+function pieceImage(piece) {
+  const image = document.createElement("img");
+  image.className = `piece ${pieceColor(piece)}`;
+  image.src = `${boardElement.dataset.pieceBase}/${pieceAssetName(piece)}.svg`;
+  image.alt = "";
+  image.draggable = false;
+  return image;
+}
+
 function renderBoard() {
   boardElement.replaceChildren();
+  renderCoordinates();
   if (!game) return;
   const position = parseFen(game.fen);
   for (let index = 0; index < 64; index += 1) {
@@ -57,12 +85,10 @@ function renderBoard() {
     square.dataset.square = name;
     square.disabled = isSubmittingMove;
     square.setAttribute("role", "gridcell");
-    square.setAttribute("aria-label", `${name}${piece ? `, ${pieces[piece][1] === "white" ? "белая" : "чёрная"} фигура` : ""}`);
+    square.setAttribute("aria-label", `${name}${piece ? `, ${pieceColor(piece) === "white" ? "белая" : "чёрная"} фигура` : ""}`);
+    square.setAttribute("aria-pressed", selectedSquare === name ? "true" : "false");
     if (piece) {
-      const pieceElement = document.createElement("span");
-      pieceElement.className = `piece ${pieces[piece][1]}`;
-      pieceElement.textContent = pieces[piece][0];
-      square.append(pieceElement);
+      square.append(pieceImage(piece));
     }
     if (selectedSquare === name) square.classList.add("selected");
     if (selectedSquare && game.legalMoves.some((move) => move.startsWith(selectedSquare) && move.slice(2, 4) === name)) {
@@ -142,6 +168,7 @@ function render() {
   renderMoves();
   document.querySelector("#new-game").disabled = isSubmittingMove;
   document.querySelector("#start-puzzle").disabled = isSubmittingMove;
+  document.querySelector(".puzzle-link").disabled = isSubmittingMove;
 }
 
 function getCsrfToken() {
@@ -198,7 +225,11 @@ function showPromotionPicker(moves) {
   pendingPromotionMoves = moves;
   for (const button of promotionDialog.querySelectorAll("[data-promotion]")) {
     const piece = button.dataset.promotion;
-    button.textContent = promotionSymbols[game.turn][piece];
+    const asset = `${game.turn === "white" ? "w" : "b"}${piece.toUpperCase()}`;
+    const image = document.createElement("img");
+    image.src = `${boardElement.dataset.pieceBase}/${asset}.svg`;
+    image.alt = "";
+    button.replaceChildren(image);
   }
   promotionDialog.showModal();
 }
@@ -289,6 +320,16 @@ const lessons = {
 
 document.querySelector("#new-game").addEventListener("click", startNewGame);
 document.querySelector("#start-puzzle").addEventListener("click", startPuzzle);
+document.querySelector(".puzzle-link").addEventListener("click", startPuzzle);
+document.querySelector("#appearance-button").addEventListener("click", () => appearanceDialog.showModal());
+themeSelect.addEventListener("change", () => {
+  if (!boardThemes.has(themeSelect.value)) return;
+  document.body.dataset.boardTheme = themeSelect.value;
+  localStorage.setItem("chess-board-theme", themeSelect.value);
+});
+const savedTheme = localStorage.getItem("chess-board-theme");
+document.body.dataset.boardTheme = boardThemes.has(savedTheme) ? savedTheme : "green";
+themeSelect.value = document.body.dataset.boardTheme;
 document.querySelectorAll(".lesson-card").forEach((card) => {
   card.querySelector("button").addEventListener("click", () => {
     const lesson = lessons[card.dataset.lesson];
