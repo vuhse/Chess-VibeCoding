@@ -80,6 +80,7 @@
         <div class="opponent-toggle" role="group" aria-label="Режим игры">
           <button class="mode-button active" id="mode-local" type="button" aria-pressed="true">Вдвоём</button>
           <button class="mode-button" id="mode-bot" type="button" aria-pressed="false">Против Stockfish</button>
+          <button class="mode-button" id="mode-online" type="button" aria-pressed="false">Онлайн</button>
         </div>
         <div class="bot-settings" id="bot-settings" hidden>
           <label for="human-color">
@@ -98,6 +99,14 @@
               <option value="strong">Сильный</option>
             </select>
           </label>
+        </div>
+        <div class="online-settings" id="online-settings" hidden>
+          <p class="queue-status" id="queue-status" aria-live="polite">Ищи соперника для рейтинговой партии.</p>
+          <button class="primary-button" id="find-match" type="button">Найти соперника</button>
+          <button class="secondary-button" id="cancel-match" type="button" hidden>Отменить поиск</button>
+          <button class="secondary-button" id="resign-game" type="button" hidden>Сдаться</button>
+          <button class="secondary-button" id="show-leaderboard" type="button">Таблица рейтинга</button>
+          <ol class="leaderboard" id="leaderboard" aria-label="Таблица рейтинга" hidden></ol>
         </div>
         <div class="status-card">
           <span class="status-icon" aria-hidden="true">♟</span>
