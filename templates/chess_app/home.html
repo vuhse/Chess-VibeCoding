@@ -1,0 +1,115 @@
+{% load static %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101712">
+  <meta name="description" content="Бесплатно играй в шахматы, изучай тактику и решай задачи.">
+  <title>Шахматы — играй и учись</title>
+  <link rel="stylesheet" href="{% static 'chess_app/site.css' %}">
+  <script src="{% static 'chess_app/site.js' %}" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Шахматы — главная">
+      <span class="brand-icon" aria-hidden="true">♞</span>
+      <span>ход конём<span class="brand-dot">.</span></span>
+    </a>
+    <nav class="main-nav" aria-label="Главная навигация">
+      <a class="nav-link active" href="#play">Играть</a>
+      <a class="nav-link" href="#learn">Обучение</a>
+    </nav>
+    <a class="top-cta" href="#learn">Начать учиться <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-dot"></span> ТВОЙ ШАХМАТНЫЙ КЛУБ</p>
+        <h1 id="hero-title">Думай на ход<br><span class="accent-text">вперёд.</span></h1>
+      </div>
+      <p class="hero-copy">Играй, разбирайся в тактике и становись сильнее —<br class="desktop-break"> бесплатно и в своём темпе.</p>
+    </section>
+
+    <section class="play-layout" id="play" aria-label="Шахматная партия">
+      <div class="board-column">
+        <div class="board-frame">
+          <div class="board-topline">
+            <div class="player-name"><span class="avatar dark-avatar">♟</span><span>Чёрные <small>Твой соперник</small></span></div>
+            <span class="player-tag">ЛОКАЛЬНАЯ ПАРТИЯ</span>
+          </div>
+          <div class="board-wrap">
+            <div class="coordinates coordinates-left" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+            <div id="chess-board" class="chess-board" role="grid" aria-label="Шахматная доска"></div>
+            <div class="coordinates coordinates-right" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+          </div>
+          <div class="board-bottomline">
+            <div class="player-name"><span class="avatar light-avatar">♙</span><span>Белые <small>Ты играешь за белых</small></span></div>
+            <span class="player-tag" id="turn-indicator">ХОД БЕЛЫХ</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="game-panel" aria-label="Управление партией">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">ТВОЯ ПАРТИЯ</p>
+            <h2 id="game-status">Всё готово</h2>
+          </div>
+          <span class="live-dot" aria-hidden="true"></span>
+        </div>
+        <div class="status-card">
+          <span class="status-icon" aria-hidden="true">♟</span>
+          <div><strong id="status-title">Твой ход за белых</strong><p id="status-copy">Нажми на фигуру, а затем на клетку хода.</p></div>
+        </div>
+        <div class="moves-heading"><span>ХОДЫ ПАРТИИ</span><span id="move-count">0 ходов</span></div>
+        <ol class="move-list" id="move-list" aria-label="Список ходов">
+          <li class="empty-moves">Твои ходы появятся здесь</li>
+        </ol>
+        <button class="primary-button" id="new-game" type="button"><span aria-hidden="true">↻</span> Новая партия</button>
+        <p class="game-hint"><span aria-hidden="true">✦</span> Играйте по очереди за одним экраном.</p>
+      </aside>
+    </section>
+
+    <section class="learn-section" id="learn" aria-labelledby="learn-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">МАЛЕНЬКИЕ ШАГИ — БОЛЬШОЙ ПРОГРЕСС</p><h2 id="learn-title">Прокачай свою игру<span class="accent-text">.</span></h2></div>
+        <span class="free-badge">ВСЁ БЕСПЛАТНО</span>
+      </div>
+      <div class="learning-grid">
+        <article class="learn-card lesson-card" data-lesson="pieces">
+          <div class="card-icon icon-green" aria-hidden="true">♞</div>
+          <span class="card-label">УРОК 01 · ОСНОВЫ</span>
+          <h3>Как ходят фигуры</h3>
+          <p>Разберись в движении каждой фигуры и не теряй материал.</p>
+          <button class="text-button" type="button">Открыть урок <span aria-hidden="true">→</span></button>
+        </article>
+        <article class="learn-card lesson-card" data-lesson="check">
+          <div class="card-icon icon-orange" aria-hidden="true">♔</div>
+          <span class="card-label">УРОК 02 · ПРАВИЛА</span>
+          <h3>Шах и мат</h3>
+          <p>Пойми, как защитить короля и поставить мат сопернику.</p>
+          <button class="text-button" type="button">Открыть урок <span aria-hidden="true">→</span></button>
+        </article>
+        <article class="learn-card puzzle-card">
+          <div class="card-icon icon-purple" aria-hidden="true">✳</div>
+          <span class="card-label">ЗАДАЧА ДНЯ · ТАКТИКА</span>
+          <h3>Найди лучший ход</h3>
+          <p>Мат в один ход. Посмотри на позицию и найди решение.</p>
+          <button class="text-button" id="start-puzzle" type="button">Решить задачу <span aria-hidden="true">→</span></button>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><a class="brand footer-brand" href="/"><span class="brand-icon" aria-hidden="true">♞</span><span>ход конём<span class="brand-dot">.</span></span></a><span>Шахматы для всех. Бесплатно и без лишнего.</span></footer>
+
+  <dialog class="lesson-dialog" id="lesson-dialog" aria-labelledby="dialog-title">
+    <form method="dialog"><button class="dialog-close" aria-label="Закрыть урок">×</button></form>
+    <p class="eyebrow" id="dialog-eyebrow">УРОК</p>
+    <h2 id="dialog-title"></h2>
+    <div id="dialog-content" class="dialog-content"></div>
+    <button class="primary-button dialog-done" id="dialog-done" type="button">Понятно, продолжаем</button>
+  </dialog>
+</body>
+</html>
