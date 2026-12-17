@@ -15,6 +15,8 @@ let selectedSquare = null;
 let moveHistory = [];
 let mode = "game";
 let puzzleSolved = false;
+let isSubmittingMove = false;
+let requestError = null;
 
 function parseFen(fen) {
   const rows = fen.split(" ")[0].split("/");
@@ -36,8 +38,9 @@ function squareName(index) {
 }
 
 function renderBoard() {
-  const position = parseFen(game.fen);
   boardElement.replaceChildren();
+  if (!game) return;
+  const position = parseFen(game.fen);
   for (let index = 0; index < 64; index += 1) {
     const square = document.createElement("button");
     const name = squareName(index);
@@ -45,6 +48,7 @@ function renderBoard() {
     square.type = "button";
     square.className = `square ${(Math.floor(index / 8) + index % 8) % 2 ? "dark-square" : "light-square"}`;
     square.dataset.square = name;
+    square.disabled = isSubmittingMove;
     square.setAttribute("role", "gridcell");
     square.setAttribute("aria-label", `${name}${piece ? `, ${pieces[piece][1] === "white" ? "белая" : "чёрная"} фигура` : ""}`);
     if (piece) {
@@ -63,6 +67,19 @@ function renderBoard() {
 }
 
 function renderStatus() {
+  if (!game) {
+    turnIndicator.textContent = "ПАРТИЯ НЕ ЗАГРУЖЕНА";
+    statusTitle.textContent = requestError ? "Не удалось загрузить партию." : "Загружаем партию…";
+    statusCopy.textContent = requestError || "Подключаемся к серверу.";
+    document.querySelector("#game-status").textContent = "Подключение";
+    return;
+  }
+  if (requestError) {
+    statusTitle.textContent = "Не удалось обновить партию.";
+    statusCopy.textContent = requestError;
+    document.querySelector("#game-status").textContent = "Ошибка";
+    return;
+  }
   const isWhite = game.turn === "white";
   turnIndicator.textContent = game.status === "checkmate" || game.status === "draw"
     ? game.result === "1-0" ? "БЕЛЫЕ ПОБЕДИЛИ" : game.result === "0-1" ? "ЧЁРНЫЕ ПОБЕДИЛИ" : "НИЧЬЯ"
@@ -116,6 +133,8 @@ function render() {
   renderBoard();
   renderStatus();
   renderMoves();
+  document.querySelector("#new-game").disabled = isSubmittingMove;
+  document.querySelector("#start-puzzle").disabled = isSubmittingMove;
 }
 
 function getCsrfToken() {
@@ -123,8 +142,30 @@ function getCsrfToken() {
   return cookie ? cookie.slice("csrftoken=".length) : "";
 }
 
+async function fetchGame(url, method = "GET", payload = null) {
+  const options = { method };
+  if (method !== "GET") {
+    options.headers = {
+      "Content-Type": "application/json",
+      "X-CSRFToken": getCsrfToken(),
+    };
+    options.body = JSON.stringify(payload || {});
+  }
+  const response = await fetch(url, options);
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("Сервер вернул некорректный ответ.");
+  }
+  if (!response.ok) {
+    throw new Error(data.error || `Ошибка сервера: ${response.status}.`);
+  }
+  return data;
+}
+
 function selectSquare(square) {
-  if (!game || game.status === "checkmate" || game.status === "draw") return;
+  if (!game || isSubmittingMove || game.status === "checkmate" || game.status === "draw") return;
   const matchingMove = selectedSquare && game.legalMoves.find((move) => move.startsWith(selectedSquare) && move.slice(2, 4) === square);
   if (matchingMove) {
     playMove(matchingMove);
@@ -142,47 +183,73 @@ function selectSquare(square) {
 
 async function playMove(move) {
   selectedSquare = null;
+  isSubmittingMove = true;
+  requestError = null;
+  render();
   try {
-    const response = await fetch("/api/game/move/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
-      body: JSON.stringify({ fen: game.fen, move }),
-    });
-    const updatedGame = await response.json();
-    if (!response.ok) throw new Error(updatedGame.error || "Не удалось сделать ход.");
-    game = updatedGame;
-    moveHistory.push(game.lastMove);
-    if (mode === "puzzle" && move === "d8h4" && game.status === "checkmate") puzzleSolved = true;
-    render();
+    game = await fetchGame("/api/game/move/", "POST", { move });
+    moveHistory = game.history;
+    mode = game.mode;
+    puzzleSolved = mode === "puzzle" && game.status === "checkmate";
   } catch (error) {
-    statusTitle.textContent = "Не получилось сделать ход";
-    statusCopy.textContent = error.message;
+    requestError = error.message;
+  } finally {
+    isSubmittingMove = false;
+    render();
   }
 }
 
 async function startNewGame() {
-  mode = "game";
-  puzzleSolved = false;
-  moveHistory = [];
   selectedSquare = null;
-  const response = await fetch("/api/game/new/");
-  if (!response.ok) throw new Error("Не удалось начать новую партию.");
-  game = await response.json();
+  requestError = null;
+  isSubmittingMove = true;
   render();
+  try {
+    game = await fetchGame("/api/game/new/", "POST");
+    moveHistory = game.history;
+    mode = game.mode;
+    puzzleSolved = false;
+  } catch (error) {
+    requestError = error.message;
+  } finally {
+    isSubmittingMove = false;
+    render();
+  }
 }
 
 async function startPuzzle() {
-  mode = "puzzle";
-  puzzleSolved = false;
-  moveHistory = [];
   selectedSquare = null;
-  game = {
-    fen: "rnbqkbnr/pppp1p1p/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2",
-    turn: "black",
-    legalMoves: ["d8h4"],
-    status: "active",
-  };
+  requestError = null;
+  isSubmittingMove = true;
   render();
+  try {
+    game = await fetchGame("/api/puzzle/start/", "POST");
+    moveHistory = game.history;
+    mode = game.mode;
+    puzzleSolved = false;
+  } catch (error) {
+    requestError = error.message;
+  } finally {
+    isSubmittingMove = false;
+    render();
+  }
+}
+
+async function loadCurrentGame() {
+  requestError = null;
+  isSubmittingMove = true;
+  render();
+  try {
+    game = await fetchGame("/api/game/");
+    moveHistory = game.history;
+    mode = game.mode;
+    puzzleSolved = mode === "puzzle" && game.status === "checkmate";
+  } catch (error) {
+    requestError = error.message;
+  } finally {
+    isSubmittingMove = false;
+    render();
+  }
 }
 
 const lessons = {
@@ -198,18 +265,8 @@ const lessons = {
   },
 };
 
-document.querySelector("#new-game").addEventListener("click", () => {
-  startNewGame().catch((error) => {
-    statusTitle.textContent = "Не удалось начать партию";
-    statusCopy.textContent = error.message;
-  });
-});
-document.querySelector("#start-puzzle").addEventListener("click", () => {
-  startPuzzle().catch((error) => {
-    statusTitle.textContent = "Не удалось загрузить задачу";
-    statusCopy.textContent = error.message;
-  });
-});
+document.querySelector("#new-game").addEventListener("click", startNewGame);
+document.querySelector("#start-puzzle").addEventListener("click", startPuzzle);
 document.querySelectorAll(".lesson-card").forEach((card) => {
   card.querySelector("button").addEventListener("click", () => {
     const lesson = lessons[card.dataset.lesson];
@@ -221,7 +278,4 @@ document.querySelectorAll(".lesson-card").forEach((card) => {
 });
 document.querySelector("#dialog-done").addEventListener("click", () => document.querySelector("#lesson-dialog").close());
 
-startNewGame().catch((error) => {
-  statusTitle.textContent = "Не удалось загрузить доску";
-  statusCopy.textContent = error.message;
-});
+loadCurrentGame();
