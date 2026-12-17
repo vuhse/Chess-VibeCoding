@@ -76,8 +76,6 @@ body[data-board-theme="wood"] {
 .light-avatar { background: #e8e6db; color: #33312c; }
 .player-identity strong { display: block; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .player-identity small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
-.player-clock { padding: 6px 9px; border-radius: 5px; background: #36332f; color: #b8b5ae; font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; }
-.active-clock { background: #e7e5df; color: #282622; }
 .board-area { display: flex; align-items: stretch; justify-content: center; gap: 6px; padding: 7px 0 1px; }
 .board-column { width: min(calc(100% - 18px), 650px); min-width: 0; }
 .rank-coordinates { display: grid; flex: 0 0 12px; grid-template-rows: repeat(8, 1fr); align-self: stretch; padding-bottom: 18px; color: #a7a49d; font-size: 9px; font-weight: 600; text-align: center; }
@@ -100,6 +98,15 @@ body[data-board-theme="wood"] {
 .panel-heading .eyebrow { margin-bottom: 5px; }
 .panel-heading h2 { margin: 0; font-size: 18px; letter-spacing: -.45px; }
 .panel-live { white-space: nowrap; }
+.opponent-toggle { display: grid; grid-template-columns: 1fr 1.45fr; gap: 3px; margin-top: 15px; padding: 3px; border: 1px solid #ffffff0b; border-radius: 7px; background: var(--surface-soft); }
+.mode-button { min-height: 31px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: #aaa79f; cursor: pointer; font-size: 9px; font-weight: 700; }
+.mode-button:hover { color: var(--text); }
+.mode-button:disabled { cursor: wait; opacity: .6; }
+.mode-button.active { background: #45413b; color: var(--text); box-shadow: 0 1px 3px #0003; }
+.bot-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 10px; }
+.bot-settings[hidden] { display: none; }
+.bot-settings label { display: block; min-width: 0; color: #a6a39c; font-size: 8px; font-weight: 700; }
+.bot-settings select { display: block; width: 100%; margin-top: 5px; padding: 7px 19px 7px 8px; border: 1px solid #4a4640; border-radius: 5px; background: #34312c; color: var(--text); font-size: 9px; }
 .status-card { display: flex; align-items: center; gap: 10px; min-height: 60px; margin: 16px 0 20px; padding: 10px; border: 1px solid #ffffff0b; border-radius: 8px; background: var(--surface-soft); }
 .status-icon { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border-radius: 7px; background: #36452e; color: #a9d872; font-size: 20px; }
 .status-card strong { display: block; font-size: 10px; }
@@ -207,7 +214,6 @@ body[data-board-theme="wood"] {
   .rank-coordinates { flex-basis: 10px; font-size: 8px; padding-bottom: 17px; }
   .board-column { width: min(calc(100% - 13px), 620px); }
   .file-coordinates { height: 17px; font-size: 8px; }
-  .player-clock { padding: 5px 7px; font-size: 10px; }
   .player-identity strong { font-size: 10px; }
   .player-identity small { font-size: 8px; }
   .section-heading { align-items: center; }
